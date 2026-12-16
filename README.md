@@ -45,31 +45,34 @@ Example MCP client config:
 }
 ```
 
-### 2. Run as the FastAPI Bridge for BucketSeat Web / VR / MR
+### 2. Zero-Infra Meta VR & Meta Glasses Flow (`cloudflared` + Chrome CDP)
+
+Run locally on your laptop with zero cloud accounts or servers:
 
 ```bash
-.venv/bin/bucketseat-mcp --transport bridge --port 8788
-# Swagger OpenAPI docs at http://127.0.0.1:8788/docs
-```
-
-### 3. Attach to Your Own Chrome Session (Atom / Fandango / Ticketmaster / StubHub)
-
-Launch Chrome with remote debugging enabled, browse to the showtime/event seat map, and let `bucketseat-mcp` attach read-only:
-
-```bash
+# 1. Launch Chrome with remote debugging & open Atom, Fandango, Ticketmaster, or StubHub seat maps
 google-chrome --remote-debugging-port=9222
+
+# 2. Start the read-only FastAPI bridge (prints a one-time SHA-256 Admin Token)
 BUCKETSEAT_CDP_URL=http://127.0.0.1:9222 .venv/bin/bucketseat-mcp --transport bridge --port 8788
+
+# 3. Expose over free zero-signup HTTPS for Meta Quest / Meta Glasses
+cloudflared tunnel --url http://127.0.0.1:8788
 ```
+
+Open `https://gilbertanderson.com/bucketseat/?mcp=<https://YOUR-TUNNEL.trycloudflare.com>&token=<ADMIN_TOKEN>` on your Meta VR headset or Meta Glasses — BucketSeat auto-saves the bridge connection, strips the token from the address bar, and surfaces **1-tap pills** for your open Atom/Fandango/Alamo/Ticketmaster/StubHub tabs.
 
 ## MCP Tools & Resources
 
 | Type | Name | Purpose |
 | --- | --- | --- |
-| Tool | `inspect_live_seat_map` | Fetch & normalize a live seat map (`SeatMapGrid`, `SeatQualitySummary`, `OpticalMetrics`, `BudgetSnapshot`) |
+| Tool | `inspect_live_seat_map` | Read-only live seat lookup (`SeatMapGrid`, `SeatQualitySummary`, `OpticalMetrics`, `BudgetSnapshot`) |
 | Tool | `find_best_seats` | Return top contiguous block for `party_size` with front-row warning & THX/SMPTE optics |
 | Tool | `get_seat_optics` | Compute `FOV °`, `neckPitch °`, `offAxis °`, `distance (ft)`, and `thxBand` for a specific seat |
+| Tool | `list_active_browser_tabs` | Admin-only: list open Atom, Fandango, Alamo, Ticketmaster & StubHub Chrome tabs (filters out all private tabs) |
+| Tool | `get_audit_log` | Query SQLite (`~/.bucketseat-mcp/state.db`) structured audit log (user, provider, transport, latency, cost) |
 | Tool | `get_provider_health` | Per-provider circuit-breaker state, failure counts, and live transport matrix |
-| Tool | `get_budget_status` | Per-user role, remaining API calls, browser session quota, and USD budget |
+| Tool | `get_budget_status` | Per-user role, remaining daily API calls, browser session quota, and USD budget |
 | Tool | `reset_provider_circuit` | Admin-only circuit-breaker reset + cache flush |
 | Resource | `bucketseat://schemas/v1` | Draft 2020-12 JSON Schemas for all canonical payloads |
 | Resource | `bucketseat://providers/supported` | Supported ticketing domains and capabilities |

@@ -139,6 +139,16 @@ def create_mcp_server(service: BucketSeatMcpService | None = None) -> tuple[MCPS
         return svc.budget.snapshot(policy).model_dump(by_alias=True)
 
     @mcp.tool()
+    async def list_active_browser_tabs(user_id: str = "local-dev", cdp_url: str | None = None) -> dict[str, Any]:
+        """Admin-only: list open Atom, Fandango, Alamo, Ticketmaster, and StubHub Chrome tabs (filters out all private tabs)."""
+        return await svc.list_active_browser_tabs(user_id=user_id, cdp_url=cdp_url)
+
+    @mcp.tool()
+    def get_audit_log(limit: int = 25, user_id: str = "local-dev") -> dict[str, Any]:
+        """Return recent SQLite audit-log entries (admins see all users; non-admins see only their own calls)."""
+        return svc.get_audit_log(limit=limit, user_id=user_id)
+
+    @mcp.tool()
     def reset_provider_circuit(provider_id: str | None = None, user_id: str = "local-dev") -> dict[str, Any]:
         """Admin-only tool to reset a tripped provider circuit breaker and clear cached seat maps."""
         try:

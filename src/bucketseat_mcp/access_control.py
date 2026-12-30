@@ -92,7 +92,7 @@ class UserPolicy:
 
 ROLE_DEFAULTS: dict[Role, dict] = {
     "viewer": {
-        "allowed_providers": frozenset({"alamo", "demo", "seatgeek", "ticketmaster"}),
+        "allowed_providers": frozenset({"alamo", "demo", "seatgeek", "ticketmaster", "duffel", "airlabs", "amtrak_gtfs", "amtraker"}),
         "allow_playwright": False,
         "allow_cdp": False,
         "daily_calls_limit": 40,
@@ -100,7 +100,7 @@ ROLE_DEFAULTS: dict[Role, dict] = {
         "daily_budget_usd": 0.25,
     },
     "pro": {
-        "allowed_providers": frozenset({"alamo", "amc", "atom", "fandango", "cinemark", "seatgeek", "ticketmaster", "stubhub", "demo"}),
+        "allowed_providers": frozenset({"alamo", "amc", "atom", "fandango", "cinemark", "seatgeek", "ticketmaster", "stubhub", "duffel", "airlabs", "amtrak_gtfs", "amtraker", "demo"}),
         "allow_playwright": True,
         "allow_cdp": False,
         "daily_calls_limit": 250,
@@ -108,7 +108,7 @@ ROLE_DEFAULTS: dict[Role, dict] = {
         "daily_budget_usd": 2.50,
     },
     "admin": {
-        "allowed_providers": frozenset({"alamo", "amc", "atom", "fandango", "cinemark", "seatgeek", "ticketmaster", "stubhub", "demo"}),
+        "allowed_providers": frozenset({"alamo", "amc", "atom", "fandango", "cinemark", "seatgeek", "ticketmaster", "stubhub", "duffel", "airlabs", "amtrak_gtfs", "amtraker", "demo"}),
         "allow_playwright": True,
         "allow_cdp": True,
         "daily_calls_limit": 2000,

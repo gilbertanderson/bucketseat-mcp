@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from fastapi import Depends, FastAPI, Header, HTTPException
+from fastapi import Depends, FastAPI, Header, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
@@ -13,6 +13,15 @@ from .service import BucketSeatMcpService
 
 class InspectRequest(BaseModel):
     url: str = Field(..., min_length=4, description="Ticketing URL (Atom, Fandango, Alamo, Ticketmaster, StubHub, or demo://)")
+    party_size: int = Field(default=2, ge=1, le=8, alias="partySize")
+    session_mode: SessionMode = Field(default="auto", alias="sessionMode")
+    cdp_url: str | None = Field(default=None, alias="cdpUrl")
+
+    model_config = {"populate_by_name": True}
+
+
+class ResolveRequest(BaseModel):
+    input: str = Field(..., min_length=1, description="Ticketing URL, flight code (DL402), train number (Acela 2154), demo:// URI, or search query")
     party_size: int = Field(default=2, ge=1, le=8, alias="partySize")
     session_mode: SessionMode = Field(default="auto", alias="sessionMode")
     cdp_url: str | None = Field(default=None, alias="cdpUrl")
@@ -37,8 +46,11 @@ def create_http_bridge(
 
     app = FastAPI(
         title="BucketSeat MCP Bridge",
-        version="0.1.0",
-        description="Read-only FastAPI bridge exposing BucketSeat MCP seat-map lookup, open Chrome CDP ticketing tabs, RBAC budgets, and SQLite audit logs.",
+        version="0.2.0",
+        description=(
+            "Read-only FastAPI/OpenAPI 3.1 bridge exposing BucketSeat MCP v2 seat-map lookup, universal URL/flight/train "
+            "resolution, public event search, open Chrome CDP ticketing tabs, RBAC budgets, and SQLite audit logs."
+        ),
     )
     app.add_middleware(
         CORSMiddleware,
@@ -61,8 +73,9 @@ def create_http_bridge(
         return {
             "ok": True,
             "service": "bucketseat-mcp",
-            "version": "0.1.0",
+            "version": "0.2.0",
             "caller": {"userId": caller.user_id, "role": caller.role, "authenticated": caller.authenticated},
+            "excludedCategories": ["f1_grandstands"],
             "providers": [p.model_dump(by_alias=True) for p in svc.provider_health()],
         }
 
@@ -96,6 +109,58 @@ def create_http_bridge(
             user_id=caller.user_id,
             role_override=caller.role,
             cdp_url=req.cdp_url,
+        )
+        return res.model_dump(by_alias=True, exclude_none=True)
+
+    @app.post("/api/mcp/resolve")
+    async def resolve(req: ResolveRequest, caller: AuthenticatedCaller = Depends(resolve_caller)) -> dict:
+        res = await svc.resolve_event_or_trip(
+            req.input,
+            party_size=req.party_size,
+            session_mode=req.session_mode,
+            user_id=caller.user_id,
+            role_override=caller.role,
+            cdp_url=req.cdp_url,
+        )
+        return res.model_dump(by_alias=True, exclude_none=True)
+
+    @app.get("/api/mcp/search")
+    async def search(
+        query: str = Query(default=""),
+        category: str = Query(default="all"),
+        postal_code: str = Query(default="78724", alias="postalCode"),
+        date: str | None = Query(default=None),
+        party_size: int = Query(default=2, ge=1, le=8, alias="partySize"),
+        caller: AuthenticatedCaller = Depends(resolve_caller),
+    ) -> dict:
+        res = await svc.search_public_events(
+            query=query,
+            category=category,
+            postal_code=postal_code,
+            date=date,
+            party_size=party_size,
+            user_id=caller.user_id,
+            role_override=caller.role,
+        )
+        return res.model_dump(by_alias=True, exclude_none=True)
+
+    @app.get("/api/mcp/transport")
+    async def transport(
+        carrier: str = Query(..., min_length=1),
+        number: str = Query(..., min_length=1),
+        date: str | None = Query(default=None),
+        party_size: int = Query(default=2, ge=1, le=8, alias="partySize"),
+        allow_live_enrichment: bool = Query(default=False, alias="allowLiveEnrichment"),
+        caller: AuthenticatedCaller = Depends(resolve_caller),
+    ) -> dict:
+        res = await svc.lookup_transport_cabin(
+            carrier,
+            number,
+            date=date,
+            party_size=party_size,
+            user_id=caller.user_id,
+            role_override=caller.role,
+            allow_live_enrichment=allow_live_enrichment,
         )
         return res.model_dump(by_alias=True, exclude_none=True)
 

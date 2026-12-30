@@ -4,8 +4,8 @@ build-backend = "hatchling.build"
 
 [project]
 name = "bucketseat-mcp"
-version = "0.1.0"
-description = "Python MCP server for real-time theater & concert seat availability with JSON Schema, per-user ACL, fault tolerance, and budget limits."
+version = "0.2.0"
+description = "Reusable Python MCP server and FastAPI bridge for real-time theater, concert, sports, flight, and train seat availability."
 readme = "README.md"
 requires-python = ">=3.11"
 license = { text = "MIT" }

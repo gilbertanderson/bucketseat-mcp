@@ -19,12 +19,12 @@ def create_mcp_server(service: BucketSeatMcpService | None = None) -> tuple[MCPS
     svc = service or BucketSeatMcpService()
     mcp = MCPServer(
         name="bucketseat-mcp",
-        version="0.1.0",
+        version="0.2.0",
         instructions=(
-            "Real-time theater and concert seat-availability MCP server for BucketSeat. "
-            "Supports direct JSON APIs (Alamo), live Playwright sessions, and Chrome CDP attach "
-            "for Atom Tickets, Fandango, Ticketmaster, and StubHub, with per-user ACL, budgets, "
-            "circuit breakers, and honest CAPTCHA reporting."
+            "Real-time, reusable seat-availability MCP server for BucketSeat v2 and external apps. "
+            "Covers movies, concerts, live theater, sports (NBA/NFL), flights, and trains (excludes F1 grandstands) "
+            "via direct JSON APIs, Playwright sessions, and Chrome CDP attach, with RBAC, budgets, circuit breakers, "
+            "and honest CAPTCHA reporting."
         ),
     )
 
@@ -43,6 +43,64 @@ def create_mcp_server(service: BucketSeatMcpService | None = None) -> tuple[MCPS
             session_mode=session_mode,
             user_id=user_id,
             cdp_url=cdp_url,
+        )
+        return res.model_dump(by_alias=True, exclude_none=True)
+
+    @mcp.tool()
+    async def resolve_event_or_trip(
+        input: str,
+        party_size: int = 2,
+        session_mode: SessionMode = "auto",
+        user_id: str = "local-dev",
+        cdp_url: str | None = None,
+    ) -> dict[str, Any]:
+        """Parse pasted StubHub/Ticketmaster/SeatGeek/Alamo URLs, flight numbers (DL402), train numbers (Acela 2154), demo URIs, or queries into a ResolvedTarget."""
+        res = await svc.resolve_event_or_trip(
+            input,
+            party_size=party_size,
+            session_mode=session_mode,
+            user_id=user_id,
+            cdp_url=cdp_url,
+        )
+        return res.model_dump(by_alias=True, exclude_none=True)
+
+    @mcp.tool()
+    async def search_public_events(
+        query: str = "",
+        category: str = "all",
+        postal_code: str = "78724",
+        date: str | None = None,
+        party_size: int = 2,
+        user_id: str = "local-dev",
+    ) -> dict[str, Any]:
+        """Aggregate public read-only listings across movies, concerts, theater, sports, flights, and trains (F1 excluded)."""
+        res = await svc.search_public_events(
+            query=query,
+            category=category,
+            postal_code=postal_code,
+            date=date,
+            party_size=party_size,
+            user_id=user_id,
+        )
+        return res.model_dump(by_alias=True, exclude_none=True)
+
+    @mcp.tool()
+    async def lookup_transport_cabin(
+        carrier: str,
+        number: str,
+        date: str | None = None,
+        party_size: int = 2,
+        allow_live_enrichment: bool = False,
+        user_id: str = "local-dev",
+    ) -> dict[str, Any]:
+        """Resolve an airline flight or Amtrak train carrier + number into standardized SeatMapGrid + TransportMeta geometry."""
+        res = await svc.lookup_transport_cabin(
+            carrier,
+            number,
+            date=date,
+            party_size=party_size,
+            user_id=user_id,
+            allow_live_enrichment=allow_live_enrichment,
         )
         return res.model_dump(by_alias=True, exclude_none=True)
 
@@ -157,6 +215,8 @@ def create_mcp_server(service: BucketSeatMcpService | None = None) -> tuple[MCPS
             return {"outcome": "denied", "message": str(exc)}
         svc.breaker.reset(provider_id)
         svc.cache.clear()
+        svc.transport_cache.clear()
+        svc.search_cache.clear()
         return {
             "outcome": "ok",
             "resetProvider": provider_id or "all",
@@ -165,12 +225,17 @@ def create_mcp_server(service: BucketSeatMcpService | None = None) -> tuple[MCPS
 
     @mcp.resource("bucketseat://schemas/v1")
     def resource_schemas() -> str:
-        """Canonical JSON Schema (Draft 2020-12) definitions for BucketSeat MCP responses."""
+        """Canonical JSON Schema (Draft 2020-12) definitions for BucketSeat MCP responses (v1 + v2 compatible)."""
+        return json.dumps(export_json_schemas(), indent=2)
+
+    @mcp.resource("bucketseat://schemas/v2")
+    def resource_schemas_v2() -> str:
+        """Canonical JSON Schema (Draft 2020-12) definitions for BucketSeat MCP v2 (transport, sports, resolver)."""
         return json.dumps(export_json_schemas(), indent=2)
 
     @mcp.resource("bucketseat://providers/supported")
     def resource_supported_providers() -> str:
-        """Supported ticketing hosts and their live extraction capabilities."""
+        """Supported ticketing & transport providers, live capabilities, and explicit scope exclusions."""
         rows = [
             {
                 "host": host,
@@ -183,6 +248,28 @@ def create_mcp_server(service: BucketSeatMcpService | None = None) -> tuple[MCPS
             }
             for host, pid, name, tpl, direct_api in ALLOWED_HOSTS
         ]
-        return json.dumps({"providers": rows}, indent=2)
+        rows.extend(
+            [
+                {
+                    "host": "duffel.com",
+                    "providerId": "duffel",
+                    "providerName": "Duffel Air Seat Maps",
+                    "venueTemplate": "aircraft",
+                    "directApi": True,
+                    "playwrightSession": False,
+                    "chromeCdpAttach": False,
+                },
+                {
+                    "host": "api-v3.amtraker.com",
+                    "providerId": "amtraker",
+                    "providerName": "Amtraker v3 / Amtrak GTFS",
+                    "venueTemplate": "train",
+                    "directApi": True,
+                    "playwrightSession": False,
+                    "chromeCdpAttach": False,
+                },
+            ]
+        )
+        return json.dumps({"providers": rows, "excludedCategories": ["f1_grandstands"]}, indent=2)
 
     return mcp, svc

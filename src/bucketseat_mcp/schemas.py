@@ -26,23 +26,67 @@ ProviderId = Literal[
     "seatgeek",
     "ticketmaster",
     "stubhub",
+    "duffel",
+    "airlabs",
+    "amtrak_gtfs",
+    "amtraker",
     "demo",
     "bucketseat_estimate",
 ]
 
-VenueTemplate = Literal["cinema", "hall", "arena", "stadium"]
+Category = Literal["movie", "concert", "live_theater", "sports", "flight", "train"]
+VenueTemplate = Literal["cinema", "hall", "arena", "stadium", "aircraft", "train"]
 SourceTier = Literal["seat_map", "listing_inventory", "status_only", "metadata", "derived"]
 AvailabilityStatus = Literal["plenty", "limited", "almost_gone", "sold_out", "unverified"]
 PriceBasis = Literal["all_in", "face_value", "unknown"]
 IntegrationTransport = Literal["mcp", "api", "playwright_session", "chrome_cdp", "demo"]
 SeatCellState = Literal["open", "taken", "blocked", "aisle"]
 SeatCellKind = Literal["standard", "premium", "recliner", "wheelchair", "companion"]
+CabinClass = Literal["first", "business", "extra_legroom", "economy", "quiet_car"]
+WindowAlignment = Literal["aligned", "partial", "wall", "aisle", "middle"]
+SeatFeature = Literal[
+    "window",
+    "aisle",
+    "middle",
+    "exit_row",
+    "over_wing",
+    "bulkhead",
+    "limited_recline",
+    "table",
+    "quiet_car",
+    "near_lavatory",
+    "near_galley",
+    "power_outlet",
+]
 SessionMode = Literal["auto", "api_only", "playwright", "cdp"]
 InspectOutcome = Literal["ok", "cached", "captcha_blocked", "session_required", "degraded", "denied"]
+ResolveInputKind = Literal["ticketing_url", "flight_number", "train_number", "demo_uri", "search_query", "unsupported"]
 
 
 class CamelModel(BaseModel):
     model_config = ConfigDict(populate_by_name=True, extra="ignore")
+
+
+class CabinZone(CamelModel):
+    label: str
+    start_row: int = Field(ge=0, alias="startRow")
+    end_row: int = Field(ge=0, alias="endRow")
+
+
+class TransportMeta(CamelModel):
+    vehicle_type: Literal["aircraft", "train"] = Field(alias="vehicleType")
+    model_code: str = Field(alias="modelCode")
+    model_name: str = Field(alias="modelName")
+    operator: str
+    route_label: str = Field(alias="routeLabel")
+    wing_row_range: tuple[int, int] | None = Field(default=None, alias="wingRowRange")
+    exit_rows: list[int] | None = Field(default=None, alias="exitRows")
+    lavatory_rows: list[int] | None = Field(default=None, alias="lavatoryRows")
+    galley_rows: list[int] | None = Field(default=None, alias="galleyRows")
+    table_row_pairs: list[tuple[int, int]] | None = Field(default=None, alias="tableRowPairs")
+    quiet_car: bool | None = Field(default=None, alias="quietCar")
+    column_letters: list[str] | None = Field(default=None, alias="columnLetters")
+    cabin_zones: list[CabinZone] | None = Field(default=None, alias="cabinZones")
 
 
 class SourceRef(CamelModel):
@@ -69,6 +113,12 @@ class SeatCell(CamelModel):
     kind: SeatCellKind = "standard"
     price: float | None = Field(default=None, ge=0)
     section: str | None = None
+    seat_label: str | None = Field(default=None, alias="seatLabel")
+    cabin_class: CabinClass | None = Field(default=None, alias="cabinClass")
+    pitch_inches: int | None = Field(default=None, ge=0, alias="pitchInches")
+    window_alignment: WindowAlignment | None = Field(default=None, alias="windowAlignment")
+    facing: Literal["forward", "backward"] | None = None
+    features: list[SeatFeature] | None = None
 
 
 class SeatMapGrid(CamelModel):
@@ -79,6 +129,7 @@ class SeatMapGrid(CamelModel):
     venue_template: VenueTemplate = Field(default="cinema", alias="venueTemplate")
     cells: list[SeatCell]
     source: SourceRef
+    transport_meta: TransportMeta | None = Field(default=None, alias="transportMeta")
 
 
 class OpticalMetrics(CamelModel):
@@ -140,6 +191,105 @@ class LiveSeatMapResponse(CamelModel):
     budget: BudgetSnapshot | None = None
 
 
+class SectionOfferSummary(CamelModel):
+    section: str
+    level: str
+    min_price: float = Field(ge=0, alias="minPrice")
+    sightline_score: int = Field(ge=0, le=100, alias="sightlineScore")
+    best_row: int = Field(ge=0, alias="bestRow")
+    available_count: int = Field(ge=0, alias="availableCount")
+    badge: Literal["Amazing", "Best Value", "Low"] | None = None
+
+
+class TransportCabinSpec(CamelModel):
+    outcome: InspectOutcome
+    vehicle_type: Literal["aircraft", "train"] = Field(alias="vehicleType")
+    carrier_code: str = Field(alias="carrierCode")
+    carrier_name: str = Field(alias="carrierName")
+    trip_number: str = Field(alias="tripNumber")
+    route_label: str = Field(alias="routeLabel")
+    model_code: str = Field(alias="modelCode")
+    model_name: str = Field(alias="modelName")
+    departure_date: str | None = Field(default=None, alias="departureDate")
+    seat_map: SeatMapGrid | None = Field(default=None, alias="seatMap")
+    seat_summary: SeatQualitySummary | None = Field(default=None, alias="seatSummary")
+    booking_url: str = Field(alias="bookingUrl")
+    checked_at: str = Field(default_factory=utc_now_iso, alias="checkedAt")
+    from_cache: bool = Field(default=False, alias="fromCache")
+    message: str | None = None
+    budget: BudgetSnapshot | None = None
+
+
+class PublicEventSummary(CamelModel):
+    id: str
+    category: Category
+    title: str
+    subtitle: str | None = None
+    venue_name: str = Field(alias="venueName")
+    venue_template: VenueTemplate = Field(alias="venueTemplate")
+    city: str
+    state: str
+    postal_code: str = Field(alias="postalCode")
+    starts_at_local: str = Field(alias="startsAtLocal")
+    date_key: str = Field(alias="dateKey")
+    provider_id: ProviderId = Field(alias="providerId")
+    provider_name: str = Field(alias="providerName")
+    status: AvailabilityStatus
+    min_price: float | None = Field(default=None, alias="minPrice")
+    max_price: float | None = Field(default=None, alias="maxPrice")
+    price_basis: PriceBasis = Field(default="unknown", alias="priceBasis")
+    booking_url: str = Field(alias="bookingUrl")
+    format_tags: list[str] = Field(default_factory=list, alias="formatTags")
+    source: SourceRef
+    seat_map: SeatMapGrid | None = Field(default=None, alias="seatMap")
+    seat_summary: SeatQualitySummary | None = Field(default=None, alias="seatSummary")
+    section_summaries: list[SectionOfferSummary] = Field(default_factory=list, alias="sectionSummaries")
+
+
+class PublicEventSearchResult(CamelModel):
+    outcome: InspectOutcome
+    query: str
+    category: Literal["all", "movie", "concert", "live_theater", "sports", "flight", "train"]
+    postal_code: str = Field(alias="postalCode")
+    date: str | None = None
+    total: int = Field(ge=0)
+    events: list[PublicEventSummary] = Field(default_factory=list)
+    checked_at: str = Field(default_factory=utc_now_iso, alias="checkedAt")
+    from_cache: bool = Field(default=False, alias="fromCache")
+    message: str | None = None
+    budget: BudgetSnapshot | None = None
+
+
+class ResolvedTarget(CamelModel):
+    outcome: InspectOutcome
+    input_kind: ResolveInputKind = Field(alias="inputKind")
+    raw_input: str = Field(alias="rawInput")
+    category: Category | None = None
+    venue_template: VenueTemplate | None = Field(default=None, alias="venueTemplate")
+    provider_id: ProviderId = Field(alias="providerId")
+    provider_name: str = Field(alias="providerName")
+    transport: IntegrationTransport
+    title: str
+    venue_name: str = Field(alias="venueName")
+    booking_url: str | None = Field(default=None, alias="bookingUrl")
+    event_id: str | None = Field(default=None, alias="eventId")
+    requested_sections: list[str] = Field(default_factory=list, alias="requestedSections")
+    requested_rows: list[str] = Field(default_factory=list, alias="requestedRows")
+    requested_quantity: int | None = Field(default=None, alias="requestedQuantity")
+    resolved_section: str | None = Field(default=None, alias="resolvedSection")
+    carrier_code: str | None = Field(default=None, alias="carrierCode")
+    trip_number: str | None = Field(default=None, alias="tripNumber")
+    status: AvailabilityStatus = "unverified"
+    seat_map: SeatMapGrid | None = Field(default=None, alias="seatMap")
+    seat_summary: SeatQualitySummary | None = Field(default=None, alias="seatSummary")
+    best_seat_optics: OpticalMetrics | None = Field(default=None, alias="bestSeatOptics")
+    section_summaries: list[SectionOfferSummary] = Field(default_factory=list, alias="sectionSummaries")
+    checked_at: str = Field(default_factory=utc_now_iso, alias="checkedAt")
+    from_cache: bool = Field(default=False, alias="fromCache")
+    message: str | None = None
+    budget: BudgetSnapshot | None = None
+
+
 class ProviderHealthItem(CamelModel):
     provider_id: ProviderId = Field(alias="providerId")
     circuit_state: Literal["closed", "open", "half_open"] = Field(alias="circuitState")
@@ -157,4 +307,10 @@ def export_json_schemas() -> dict[str, dict]:
         "SeatQualitySummary": SeatQualitySummary.model_json_schema(by_alias=True),
         "OpticalMetrics": OpticalMetrics.model_json_schema(by_alias=True),
         "BudgetSnapshot": BudgetSnapshot.model_json_schema(by_alias=True),
+        "TransportMeta": TransportMeta.model_json_schema(by_alias=True),
+        "TransportCabinSpec": TransportCabinSpec.model_json_schema(by_alias=True),
+        "SectionOfferSummary": SectionOfferSummary.model_json_schema(by_alias=True),
+        "PublicEventSummary": PublicEventSummary.model_json_schema(by_alias=True),
+        "PublicEventSearchResult": PublicEventSearchResult.model_json_schema(by_alias=True),
+        "ResolvedTarget": ResolvedTarget.model_json_schema(by_alias=True),
     }
